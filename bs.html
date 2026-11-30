@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser History (Doubly Linked List)</title>
+<style>
+  :root { --bg:#f3f5f7; --panel:#fff; --ink:#1c2530; --muted:#667585; --line:#d5dce3; --accent:#1f6feb; --cur:#e8f0fe; --danger:#c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12171d; --panel:#1b222b; --ink:#e6ebf0; --muted:#8b9aa8; --line:#2c3743; --accent:#5b9dff; --cur:#223452; --danger:#ef7b7b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size:1.3rem; margin:0 0 16px; }
+  h2 { font-size:1rem; margin:22px 0 8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .bar { display:flex; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button:focus-visible, input:focus-visible, .node:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  input { flex:1; min-width:0; font:inherit; border:1px solid var(--line); border-radius:8px; padding:6px 10px; background:var(--bg); color:var(--ink); }
+  .go { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .page { margin:16px 0; padding:24px 20px; background:var(--panel); border:1px solid var(--line); border-radius:10px; text-align:center; }
+  .page small { color:var(--muted); display:block; }
+  .page strong { display:block; font-size:1.2rem; word-break:break-all; }
+  .stats { color:var(--muted); font-size:.9rem; font-weight:400; }
+  .stats input { width:64px; flex:none; padding:2px 6px; }
+  .chain { display:flex; align-items:stretch; overflow-x:auto; padding:6px 0 12px; }
+  .node { flex:none; width:140px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); cursor:pointer; position:relative; }
+  .node.current { background:var(--cur); border-color:var(--accent); }
+  .node b { display:block; font-size:.9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-right:16px; }
+  .node span { color:var(--muted); font-size:.75rem; }
+  .node .tag { color:var(--accent); font-weight:600; display:block; }
+  .del { position:absolute; top:2px; right:2px; border:0; background:none; color:var(--danger); padding:0 6px; font-size:1rem; }
+  .arrow { flex:none; align-self:center; color:var(--muted); padding:0 6px; }
+  .hint { color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Browser history</h1>
+  <div class="bar">
+    <button id="back" aria-label="Back">&larr;</button>
+    <button id="forward" aria-label="Forward">&rarr;</button>
+    <input id="url" type="text" placeholder="Enter a URL, e.g. example.com/news" aria-label="Address">
+    <button id="visit" class="go">Visit</button>
+  </div>
+
+  <div class="page"><small>You are on</small><strong id="title"></strong><small id="time"></small></div>
+
+  <h2>
+    <span>History list</span>
+    <span class="stats">
+      <span id="count"></span> &middot; max <input id="max" type="number" min="2" max="20" aria-label="Maximum history size">
+      <button id="clear">Clear history</button>
+    </span>
+  </h2>
+  <div class="chain" id="chain"></div>
+  <p class="hint">Click a page to jump to it. Click &times; to delete it. Head and tail are labeled. History is saved in your browser.</p>
+</main>
+
+<script>
+  class Node {
+    constructor(url) {
+      this.url = url;
+      this.title = url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0] || url;
+      this.time = Date.now();
+      this.prev = null;
+      this.next = null;
+    }
+  }
+
+  class BrowserHistory {
+    constructor(homepage = "home", max = 8) {
+      this.max = max;
+      this.reset(homepage);
+    }
+
+    reset(homepage = "home") {
+      this.head = this.tail = this.current = new Node(homepage);
+      this.size = 1;
+    }
+
+    // New page goes after current; forward pages are discarded; oldest page dropped if over max.
+    visit(url) {
+      for (let n = this.current.next; n; n = n.next) this.size--;
+      const node = new Node(url);
+      node.prev = this.current;
+      this.current.next = node;
+      this.current = this.tail = node;
+      this.size++;
+      this.trim();
+    }
+
+    trim() {
+      while (this.size > this.max) {
+        if (this.head === this.current) this.current = this.head.next;
+        this.head = this.head.next;
+        this.head.prev = null;
+        this.size--;
+      }
+    }
+
+    back() { if (this.current.prev) this.current = this.current.prev; }
+    forward() { if (this.current.next) this.current = this.current.next; }
+    jumpTo(node) { this.current = node; }
+
+    // Unlink one node and join its neighbours: O(1) once we have the node.
+    remove(node) {
+      if (this.size === 1) return;
+      if (node.prev) node.prev.next = node.next; else this.head = node.next;
+      if (node.next) node.next.prev = node.prev; else this.tail = node.prev;
+      if (this.current === node) this.current = node.prev || node.next;
+      this.size--;
+    }
+
+    canGoBack() { return this.current.prev !== null; }
+    canGoForward() { return this.current.next !== null; }
+
+    toArray() {
+      const out = [];
+      for (let n = this.head; n; n = n.next) out.push(n);
+      return out;
+    }
+
+    save() {
+      const nodes = this.toArray();
+      return JSON.stringify({
+        max: this.max,
+        index: nodes.indexOf(this.current),
+        pages: nodes.map(n => ({ url: n.url, time: n.time })),
+      });
+    }
+
+    static load(json) {
+      const d = JSON.parse(json);
+      const h = new BrowserHistory(d.pages[0].url, d.max);
+      let prev = null;
+      const nodes = d.pages.map(p => {
+        const n = new Node(p.url);
+        n.time = p.time;
+        if (prev) { n.prev = prev; prev.next = n; }
+        prev = n;
+        return n;
+      });
+      h.head = nodes[0]; h.tail = prev; h.size = nodes.length;
+      h.current = nodes[d.index] || prev;
+      return h;
+    }
+  }
+
+  const KEY = "ll-browser-history";
+  let history;
+  try { history = BrowserHistory.load(localStorage.getItem(KEY)); } catch (e) { history = new BrowserHistory(); }
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  function render() {
+    const c = history.current;
+    $("title").textContent = c.title;
+    $("time").textContent = "Visited at " + fmt(c.time) + " \u00B7 " + c.url;
+    $("back").disabled = !history.canGoBack();
+    $("forward").disabled = !history.canGoForward();
+    $("count").textContent = history.size + " page" + (history.size === 1 ? "" : "s");
+    $("max").value = history.max;
+
+    const chain = $("chain");
+    chain.innerHTML = "";
+    history.toArray().forEach((n, i) => {
+      if (i > 0) {
+        const a = document.createElement("span");
+        a.className = "arrow"; a.textContent = "\u21C4";
+        chain.appendChild(a);
+      }
+      const el = document.createElement("div");
+      el.className = "node" + (n === c ? " current" : "");
+      el.tabIndex = 0;
+      const tag = [n === history.head ? "HEAD" : "", n === history.tail ? "TAIL" : "", n === c ? "CURRENT" : ""].filter(Boolean).join(" \u00B7 ");
+      el.innerHTML = '<span class="tag"></span><b></b><span></span>';
+      el.children[0].textContent = tag || "\u00A0";
+      el.children[1].textContent = n.title;
+      el.children[2].textContent = fmt(n.time);
+      el.title = n.url;
+      el.addEventListener("click", () => { history.jumpTo(n); update(); });
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter") { history.jumpTo(n); update(); } });
+      if (history.size > 1) {
+        const d = document.createElement("button");
+        d.className = "del"; d.textContent = "\u00D7"; d.setAttribute("aria-label", "Delete " + n.title);
+        d.addEventListener("click", (e) => { e.stopPropagation(); history.remove(n); update(); });
+        el.appendChild(d);
+      }
+      chain.appendChild(el);
+    });
+  }
+
+  function update() {
+    try { localStorage.setItem(KEY, history.save()); } catch (e) {}
+    render();
+  }
+
+  function visit() {
+    const v = $("url").value.trim();
+    if (!v) return;
+    history.visit(v);
+    $("url").value = "";
+    update();
+  }
+
+  $("visit").addEventListener("click", visit);
+  $("url").addEventListener("keydown", (e) => { if (e.key === "Enter") visit(); });
+  $("back").addEventListener("click", () => { history.back(); update(); });
+  $("forward").addEventListener("click", () => { history.forward(); update(); });
+  $("clear").addEventListener("click", () => { history.reset(); update(); });
+  $("max").addEventListener("change", (e) => {
+    history.max = Math.min(20, Math.max(2, parseInt(e.target.value) || 8));
+    history.trim();
+    update();
+  });
+
+  update();
+</script>
+</body>
+</html>
